@@ -2,11 +2,19 @@
   {
     "guid": "53e0a0ce-06cc-4818-9b97-b8969ca84971",
     "name": "Theme Songs DL",
-    "description": "Downloads theme songs for TV shows and movies from ThemerrDB and saves them as theme.m4a next to your media.",
-    "overview": "Theme songs from ThemerrDB",
+    "description": "Downloads theme songs (from ThemerrDB) and theme videos (the title's trailer) for TV shows and movies, automatically and for new titles as they are added.",
+    "overview": "Theme songs and theme videos for your library",
     "owner": "theme-songs-dl",
     "category": "General",
     "versions": [
+      {
+        "version": "1.1.0.0",
+        "changelog": "Added theme videos capability",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/Indulgentu/theme-songs-dl/releases/download/v1.1.0.0/theme-songs-dl_1.1.0.0.zip",
+        "checksum": "d8bf711042eede5b5649ac835015b770",
+        "timestamp": "2026-12-10T17:38:37Z"
+      },
       {
         "version": "1.0.0.0",
         "changelog": "Initial release",
