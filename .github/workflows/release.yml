@@ -1,0 +1,80 @@
+# Builds the plugin, publishes it as a GitHub release and adds it to manifest.json,
+# so Jellyfin servers that use this repository see the new version.
+#
+# Run it from the repository's Actions tab: "Release" -> "Run workflow".
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, four numbers (for example 1.0.1.0). Must be higher than the last release."
+        required: true
+      changelog:
+        description: "What changed (shown in Jellyfin's plugin catalog)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      CHANGELOG: ${{ inputs.changelog }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Check version
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+            throw "Version must be four numbers, like 1.0.1.0 (got '$env:VERSION')."
+          }
+
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1 -Version $env:VERSION -Changelog $env:CHANGELOG
+
+      - name: Publish GitHub release
+        shell: bash
+        run: |
+          tag="v$VERSION"
+          zip="dist/theme-songs-dl_$VERSION.zip"
+          notes="${CHANGELOG:-Release $tag}"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            # Re-running for an existing version replaces its zip.
+            gh release upload "$tag" "$zip" --clobber
+          else
+            gh release create "$tag" "$zip" --title "$tag" --notes "$notes" --target "$GITHUB_SHA"
+          fi
+
+      - name: Update manifest.json
+        shell: pwsh
+        run: |
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:VERSION/theme-songs-dl_$env:VERSION.zip"
+          ./update-manifest.ps1 -Version $env:VERSION -ZipPath "dist/theme-songs-dl_$env:VERSION.zip" -SourceUrl $url -Changelog $env:CHANGELOG
+
+      - name: Commit manifest.json
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          if git diff --cached --quiet; then
+            echo "manifest.json is unchanged"
+          else
+            git commit -m "Release v$VERSION"
+            git push
+          fi

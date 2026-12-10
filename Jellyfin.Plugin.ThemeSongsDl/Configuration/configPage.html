@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Theme Songs DL</title>
+</head>
+<body>
+    <div id="ThemeSongsDlConfigPage" data-role="page" class="page type-interior pluginConfigurationPage"
+        data-require="emby-input,emby-button,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="ThemeSongsDlConfigForm">
+                    <div class="sectionTitleContainer flex align-items-center">
+                        <h2 class="sectionTitle">Theme Songs DL</h2>
+                    </div>
+
+                    <div class="verticalSection">
+                        <p>
+                            Downloads theme songs from <a is="emby-linkbutton" class="button-link" target="_blank"
+                                href="https://github.com/Themerr/ThemerrDB">ThemerrDB</a> and saves them as
+                            <code>theme.m4a</code> in each show's or movie's folder. It runs every night; you can change that
+                            under Dashboard &rarr; Scheduled Tasks.
+                        </p>
+                        <p>
+                            Titles are matched by their TMDb id (movies can also use IMDb), so keep the TMDb metadata
+                            provider enabled for your libraries. Jellyfin needs write access to your media folders.
+                        </p>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Libraries</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="IncludeSeries" type="checkbox" is="emby-checkbox" />
+                                <span>TV shows</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="IncludeMovies" type="checkbox" is="emby-checkbox" />
+                                <span>Movies</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                Movies are only handled when each movie is in a folder of its own.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="number" id="RecheckMissingAfterDays" min="0" max="365"
+                                label="Ask ThemerrDB again about missing titles after (days)" />
+                            <div class="fieldDescription">
+                                Titles ThemerrDB does not have yet are skipped until then.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Downloading</h3>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="UseYtDlpFallback" type="checkbox" is="emby-checkbox" />
+                                <span>Use yt-dlp when the built-in downloader fails</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                Helps when YouTube changes something before this plugin is updated.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="AutoDownloadYtDlp" type="checkbox" is="emby-checkbox" />
+                                <span>Download and update yt-dlp automatically</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                Fetches the official yt-dlp release from GitHub the first time it is needed and updates it weekly.
+                                When off, yt-dlp must be installed on the server.
+                            </div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="YtDlpPath" label="yt-dlp path (optional)" />
+                            <div class="fieldDescription">Leave empty to use the automatic or system yt-dlp.</div>
+                        </div>
+                    </div>
+
+                    <button is="emby-button" type="submit" class="raised button-submit block">
+                        <span>Save</span>
+                    </button>
+                    <button is="emby-button" type="button" id="ThemeSongsDlRun" class="raised block">
+                        <span>Download theme songs now</span>
+                    </button>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Last run</h3>
+                        <p id="ThemeSongsDlStatus">Loading&hellip;</p>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function () {
+                const pluginId = "53e0a0ce-06cc-4818-9b97-b8969ca84971";
+                const page = document.querySelector("#ThemeSongsDlConfigPage");
+                const checkboxes = ["IncludeSeries", "IncludeMovies", "UseYtDlpFallback", "AutoDownloadYtDlp"];
+                let statusTimer = null;
+
+                function field(id) {
+                    return page.querySelector("#" + id);
+                }
+
+                function loadConfiguration() {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        checkboxes.forEach(function (id) { field(id).checked = !!config[id]; });
+                        field("YtDlpPath").value = config.YtDlpPath || "";
+                        field("RecheckMissingAfterDays").value = config.RecheckMissingAfterDays;
+                        Dashboard.hideLoadingMsg();
+                    });
+                }
+
+                function describe(status) {
+                    if (status.IsRunning) {
+                        return "Running now…";
+                    }
+                    const run = status.LastRun;
+                    if (!run) {
+                        return "No run since Jellyfin started. Check Dashboard → Logs for older runs.";
+                    }
+                    const when = new Date(run.FinishedUtc || run.StartedUtc).toLocaleString();
+                    return (run.Cancelled ? "Cancelled" : "Finished") + " " + when + ": " +
+                        run.Downloaded + " downloaded, " +
+                        run.AlreadyHadTheme + " already had a theme, " +
+                        run.NotInThemerrDb + " not in ThemerrDB, " +
+                        run.MissingId + " without a TMDb/IMDb id, " +
+                        run.SharedFolder + " movies sharing a folder, " +
+                        run.Failed + " failed.";
+                }
+
+                function refreshStatus() {
+                    ApiClient.fetch({ url: ApiClient.getUrl("ThemeSongsDl/Status"), type: "GET", dataType: "json" })
+                        .then(function (status) {
+                            field("ThemeSongsDlStatus").textContent = describe(status);
+                            clearTimeout(statusTimer);
+                            if (status.IsRunning) {
+                                statusTimer = setTimeout(refreshStatus, 3000);
+                            }
+                        })
+                        .catch(function () {
+                            field("ThemeSongsDlStatus").textContent = "Status unavailable.";
+                        });
+                }
+
+                field("ThemeSongsDlConfigForm").addEventListener("submit", function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        checkboxes.forEach(function (id) { config[id] = field(id).checked; });
+                        config.YtDlpPath = field("YtDlpPath").value.trim();
+                        config.RecheckMissingAfterDays = parseInt(field("RecheckMissingAfterDays").value, 10) || 0;
+                        return ApiClient.updatePluginConfiguration(pluginId, config);
+                    }).then(Dashboard.processPluginConfigurationUpdateResult);
+                    return false;
+                });
+
+                field("ThemeSongsDlRun").addEventListener("click", function () {
+                    ApiClient.fetch({ url: ApiClient.getUrl("ThemeSongsDl/Run"), type: "POST" })
+                        .then(function () {
+                            Dashboard.alert("Downloading theme songs in the background. Progress is shown under Dashboard → Scheduled Tasks.");
+                            setTimeout(refreshStatus, 1500);
+                        })
+                        .catch(function () {
+                            Dashboard.alert("Could not start the download. Check Dashboard → Logs.");
+                        });
+                });
+
+                page.addEventListener("pageshow", function () {
+                    loadConfiguration();
+                    refreshStatus();
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>
