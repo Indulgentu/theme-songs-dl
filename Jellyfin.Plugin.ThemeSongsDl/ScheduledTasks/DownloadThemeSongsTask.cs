@@ -8,36 +8,36 @@ using MediaBrowser.Model.Tasks;
 namespace Jellyfin.Plugin.ThemeSongsDl.ScheduledTasks;
 
 /// <summary>
-/// Scheduled task (Dashboard → Scheduled Tasks) that downloads missing theme songs.
+/// Scheduled task (Dashboard → Scheduled Tasks) that downloads missing theme songs and videos.
 /// </summary>
 public class DownloadThemeSongsTask : IScheduledTask
 {
-    private readonly ThemeSongService _themeSongService;
+    private readonly ThemeService _themeService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DownloadThemeSongsTask"/> class.
     /// </summary>
-    /// <param name="themeSongService">The theme song service.</param>
-    public DownloadThemeSongsTask(ThemeSongService themeSongService)
+    /// <param name="themeService">The theme service.</param>
+    public DownloadThemeSongsTask(ThemeService themeService)
     {
-        _themeSongService = themeSongService;
+        _themeService = themeService;
     }
 
     /// <inheritdoc />
-    public string Name => "Download theme songs";
+    public string Name => "Download theme songs and videos";
 
     /// <inheritdoc />
     public string Key => "ThemeSongsDlDownload";
 
     /// <inheritdoc />
-    public string Description => "Downloads theme songs from ThemerrDB for TV shows and movies that do not have one.";
+    public string Description => "Downloads theme songs (ThemerrDB) and theme videos (trailers) for titles that do not have them.";
 
     /// <inheritdoc />
     public string Category => "Theme Songs DL";
 
     /// <inheritdoc />
     public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
-        => _themeSongService.RunAsync(progress, cancellationToken);
+        => _themeService.RunAsync(progress, cancellationToken);
 
     /// <inheritdoc />
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()

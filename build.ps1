@@ -36,10 +36,10 @@ Copy-Item (Join-Path $publishDir "*.dll") $stageDir
 $meta = [ordered]@{
     category    = "General"
     changelog   = $Changelog
-    description = "Downloads theme songs for TV shows and movies using ThemerrDB and YouTube."
+    description = "Downloads theme songs (ThemerrDB) and theme videos (trailers) for TV shows and movies."
     guid        = "53e0a0ce-06cc-4818-9b97-b8969ca84971"
     name        = "Theme Songs DL"
-    overview    = "Theme songs from ThemerrDB"
+    overview    = "Theme songs and theme videos for your library"
     owner       = "theme-songs-dl"
     targetAbi   = $TargetAbi
     timestamp   = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")

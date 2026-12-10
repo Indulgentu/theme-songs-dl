@@ -5,7 +5,7 @@
 </head>
 <body>
     <div id="ThemeSongsDlConfigPage" data-role="page" class="page type-interior pluginConfigurationPage"
-        data-require="emby-input,emby-button,emby-checkbox">
+        data-require="emby-input,emby-button,emby-checkbox,emby-select">
         <div data-role="content">
             <div class="content-primary">
                 <form id="ThemeSongsDlConfigForm">
@@ -15,20 +15,60 @@
 
                     <div class="verticalSection">
                         <p>
-                            Downloads theme songs from <a is="emby-linkbutton" class="button-link" target="_blank"
-                                href="https://github.com/Themerr/ThemerrDB">ThemerrDB</a> and saves them as
-                            <code>theme.m4a</code> in each show's or movie's folder. It runs every night; you can change that
-                            under Dashboard &rarr; Scheduled Tasks.
+                            Downloads theme songs and theme videos for your TV shows and movies. It runs every night (change
+                            that under Dashboard &rarr; Scheduled Tasks) and, if enabled below, shortly after a new title is added.
                         </p>
                         <p>
-                            Titles are matched by their TMDb id (movies can also use IMDb), so keep the TMDb metadata
-                            provider enabled for your libraries. Jellyfin needs write access to your media folders.
+                            Titles are matched by their TMDb metadata, so keep the TMDb metadata provider enabled for your
+                            libraries. Jellyfin needs write access to your media folders. Existing theme files are never replaced.
                         </p>
                     </div>
 
                     <div class="verticalSection">
-                        <h3 class="sectionTitle">Libraries</h3>
+                        <h3 class="sectionTitle">What to download</h3>
                         <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="EnableThemeSongs" type="checkbox" is="emby-checkbox" />
+                                <span>Theme songs</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                From <a is="emby-linkbutton" class="button-link" target="_blank"
+                                    href="https://github.com/Themerr/ThemerrDB">ThemerrDB</a>, saved as <code>theme.m4a</code>
+                                next to the media.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="EnableThemeVideos" type="checkbox" is="emby-checkbox" />
+                                <span>Theme videos</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                The title's trailer from its TMDb metadata, saved as <code>backdrops/theme.mp4</code>.
+                                Each one takes roughly 30&ndash;80&nbsp;MB at 720p.
+                            </div>
+                        </div>
+                        <div id="ThemeVideoOptions">
+                            <div class="selectContainer">
+                                <select is="emby-select" id="ThemeVideoMaxHeight" label="Theme video quality">
+                                    <option value="480">Up to 480p</option>
+                                    <option value="720">Up to 720p</option>
+                                    <option value="1080">Up to 1080p</option>
+                                </select>
+                            </div>
+                            <div class="inputContainer">
+                                <input is="emby-input" type="number" id="ThemeVideoMaxSeconds" min="0" max="3600"
+                                    label="Maximum theme video length (seconds)" />
+                                <div class="fieldDescription">
+                                    Longer trailers are cut to their first part, and only that part is downloaded.
+                                    0 keeps the whole trailer.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="verticalSection">
+                        <h3 class="sectionTitle">Libraries</h3>
+                        <div class="checkboxContainer">
                             <label class="emby-checkbox-label">
                                 <input id="IncludeSeries" type="checkbox" is="emby-checkbox" />
                                 <span>TV shows</span>
@@ -41,6 +81,16 @@
                             </label>
                             <div class="fieldDescription checkboxFieldDescription">
                                 Movies are only handled when each movie is in a folder of its own.
+                            </div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="ProcessNewItems" type="checkbox" is="emby-checkbox" />
+                                <span>Handle new titles right away</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                Downloads themes about a minute after Jellyfin adds a title and fetches its metadata,
+                                instead of waiting for the nightly task.
                             </div>
                         </div>
                         <div class="inputContainer">
@@ -83,7 +133,7 @@
                         <span>Save</span>
                     </button>
                     <button is="emby-button" type="button" id="ThemeSongsDlRun" class="raised block">
-                        <span>Download theme songs now</span>
+                        <span>Download now</span>
                     </button>
 
                     <div class="verticalSection">
@@ -98,19 +148,29 @@
             (function () {
                 const pluginId = "53e0a0ce-06cc-4818-9b97-b8969ca84971";
                 const page = document.querySelector("#ThemeSongsDlConfigPage");
-                const checkboxes = ["IncludeSeries", "IncludeMovies", "UseYtDlpFallback", "AutoDownloadYtDlp"];
+                const checkboxes = [
+                    "EnableThemeSongs", "EnableThemeVideos", "ProcessNewItems",
+                    "IncludeSeries", "IncludeMovies", "UseYtDlpFallback", "AutoDownloadYtDlp"
+                ];
                 let statusTimer = null;
 
                 function field(id) {
                     return page.querySelector("#" + id);
                 }
 
+                function updateVisibility() {
+                    field("ThemeVideoOptions").style.display = field("EnableThemeVideos").checked ? "" : "none";
+                }
+
                 function loadConfiguration() {
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         checkboxes.forEach(function (id) { field(id).checked = !!config[id]; });
+                        field("ThemeVideoMaxHeight").value = String(config.ThemeVideoMaxHeight || 720);
+                        field("ThemeVideoMaxSeconds").value = config.ThemeVideoMaxSeconds;
                         field("YtDlpPath").value = config.YtDlpPath || "";
                         field("RecheckMissingAfterDays").value = config.RecheckMissingAfterDays;
+                        updateVisibility();
                         Dashboard.hideLoadingMsg();
                     });
                 }
@@ -124,13 +184,18 @@
                         return "No run since Jellyfin started. Check Dashboard → Logs for older runs.";
                     }
                     const when = new Date(run.FinishedUtc || run.StartedUtc).toLocaleString();
-                    return (run.Cancelled ? "Cancelled" : "Finished") + " " + when + ": " +
-                        run.Downloaded + " downloaded, " +
-                        run.AlreadyHadTheme + " already had a theme, " +
+                    return (run.Cancelled ? "Cancelled " : "Finished ") + when + ". " +
+                        "Theme songs: " + run.SongsDownloaded + " downloaded, " +
+                        run.SongsRepaired + " converted for TV playback, " +
+                        run.SongsExisting + " already had one, " +
                         run.NotInThemerrDb + " not in ThemerrDB, " +
-                        run.MissingId + " without a TMDb/IMDb id, " +
-                        run.SharedFolder + " movies sharing a folder, " +
-                        run.Failed + " failed.";
+                        run.MissingId + " without a TMDb id, " +
+                        run.SongsFailed + " failed. " +
+                        "Theme videos: " + run.VideosDownloaded + " downloaded, " +
+                        run.VideosExisting + " already had one, " +
+                        run.NoTrailer + " without a trailer, " +
+                        run.VideosFailed + " failed. " +
+                        run.SharedFolder + " movies share a folder and were skipped.";
                 }
 
                 function refreshStatus() {
@@ -147,11 +212,15 @@
                         });
                 }
 
+                field("EnableThemeVideos").addEventListener("change", updateVisibility);
+
                 field("ThemeSongsDlConfigForm").addEventListener("submit", function (e) {
                     e.preventDefault();
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         checkboxes.forEach(function (id) { config[id] = field(id).checked; });
+                        config.ThemeVideoMaxHeight = parseInt(field("ThemeVideoMaxHeight").value, 10) || 720;
+                        config.ThemeVideoMaxSeconds = Math.max(0, parseInt(field("ThemeVideoMaxSeconds").value, 10) || 0);
                         config.YtDlpPath = field("YtDlpPath").value.trim();
                         config.RecheckMissingAfterDays = parseInt(field("RecheckMissingAfterDays").value, 10) || 0;
                         return ApiClient.updatePluginConfiguration(pluginId, config);
@@ -162,7 +231,7 @@
                 field("ThemeSongsDlRun").addEventListener("click", function () {
                     ApiClient.fetch({ url: ApiClient.getUrl("ThemeSongsDl/Run"), type: "POST" })
                         .then(function () {
-                            Dashboard.alert("Downloading theme songs in the background. Progress is shown under Dashboard → Scheduled Tasks.");
+                            Dashboard.alert("Downloading in the background. Progress is shown under Dashboard → Scheduled Tasks.");
                             setTimeout(refreshStatus, 1500);
                         })
                         .catch(function () {

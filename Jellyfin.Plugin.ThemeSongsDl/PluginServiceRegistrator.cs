@@ -14,8 +14,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddSingleton<ThemerrDbClient>();
+        serviceCollection.AddSingleton<Ffmpeg>();
         serviceCollection.AddSingleton<YtDlpManager>();
-        serviceCollection.AddSingleton<AudioDownloader>();
-        serviceCollection.AddSingleton<ThemeSongService>();
+        serviceCollection.AddSingleton<YoutubeDownloader>();
+        serviceCollection.AddSingleton<ThemeService>();
+        serviceCollection.AddHostedService<LibraryWatcher>();
     }
 }

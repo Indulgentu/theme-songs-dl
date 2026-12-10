@@ -19,17 +19,17 @@ namespace Jellyfin.Plugin.ThemeSongsDl.Api;
 public class ThemeSongsDlController : ControllerBase
 {
     private readonly ITaskManager _taskManager;
-    private readonly ThemeSongService _themeSongService;
+    private readonly ThemeService _themeService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ThemeSongsDlController"/> class.
     /// </summary>
     /// <param name="taskManager">The task manager.</param>
-    /// <param name="themeSongService">The theme song service.</param>
-    public ThemeSongsDlController(ITaskManager taskManager, ThemeSongService themeSongService)
+    /// <param name="themeService">The theme service.</param>
+    public ThemeSongsDlController(ITaskManager taskManager, ThemeService themeService)
     {
         _taskManager = taskManager;
-        _themeSongService = themeSongService;
+        _themeService = themeService;
     }
 
     /// <summary>
@@ -52,7 +52,7 @@ public class ThemeSongsDlController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<StatusResponse> Status()
     {
-        return new StatusResponse(_themeSongService.IsRunning, _themeSongService.LastRun);
+        return new StatusResponse(_themeService.IsRunning, _themeService.LastRun);
     }
 
     /// <summary>
