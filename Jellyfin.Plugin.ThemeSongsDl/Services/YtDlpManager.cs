@@ -1,9 +1,9 @@
 using System;
-using System.Diagnostics;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Common.Configuration;
@@ -18,9 +18,10 @@ public class YtDlpManager
 {
     private const string ReleaseBaseUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromDays(7);
-    private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(10);
 
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly Ffmpeg _ffmpeg;
     private readonly ILogger<YtDlpManager> _logger;
     private readonly string _toolDirectory;
     private readonly SemaphoreSlim _installLock = new(1, 1);
@@ -30,44 +31,83 @@ public class YtDlpManager
     /// </summary>
     /// <param name="httpClientFactory">The http client factory.</param>
     /// <param name="applicationPaths">The application paths.</param>
+    /// <param name="ffmpeg">Jellyfin's ffmpeg, which yt-dlp uses to merge and fix files.</param>
     /// <param name="logger">The logger.</param>
-    public YtDlpManager(IHttpClientFactory httpClientFactory, IApplicationPaths applicationPaths, ILogger<YtDlpManager> logger)
+    public YtDlpManager(IHttpClientFactory httpClientFactory, IApplicationPaths applicationPaths, Ffmpeg ffmpeg, ILogger<YtDlpManager> logger)
     {
         _httpClientFactory = httpClientFactory;
+        _ffmpeg = ffmpeg;
         _logger = logger;
-        _toolDirectory = Path.Combine(applicationPaths.PluginConfigurationsPath, "ThemeSongsDl", "yt-dlp");
+        _toolDirectory = System.IO.Path.Combine(applicationPaths.PluginConfigurationsPath, "ThemeSongsDl", "yt-dlp");
     }
 
     /// <summary>
-    /// Downloads the best m4a audio stream of a YouTube video with yt-dlp.
+    /// Downloads the best m4a audio of a YouTube video.
     /// </summary>
     /// <param name="youtubeUrl">The YouTube URL.</param>
     /// <param name="destination">The destination file (.m4a).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the file is written.</returns>
-    public async Task DownloadAudioAsync(string youtubeUrl, string destination, CancellationToken cancellationToken)
+    public Task DownloadAudioAsync(string youtubeUrl, string destination, CancellationToken cancellationToken)
+        => DownloadAsync(youtubeUrl, destination, "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]", Array.Empty<string>(), cancellationToken);
+
+    /// <summary>
+    /// Downloads a YouTube video as H.264/AAC .mp4, no taller than <paramref name="maxHeight"/>.
+    /// </summary>
+    /// <param name="youtubeUrl">The YouTube URL.</param>
+    /// <param name="destination">The destination file (.mp4).</param>
+    /// <param name="maxHeight">The maximum video height, e.g. 720.</param>
+    /// <param name="maxDuration">Downloads only this much from the start; null downloads the whole video.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the file is written.</returns>
+    public Task DownloadVideoAsync(string youtubeUrl, string destination, int maxHeight, TimeSpan? maxDuration, CancellationToken cancellationToken)
+    {
+        var h = maxHeight.ToString(CultureInfo.InvariantCulture);
+        var extraArguments = new List<string> { "--merge-output-format", "mp4" };
+        if (maxDuration is { } duration && _ffmpeg.Path is not null)
+        {
+            // yt-dlp hands section downloads to ffmpeg, so only this part is fetched.
+            extraArguments.Add("--download-sections");
+            extraArguments.Add("*0-" + ((int)Math.Ceiling(duration.TotalSeconds)).ToString(CultureInfo.InvariantCulture));
+        }
+
+        return DownloadAsync(
+            youtubeUrl,
+            destination,
+            $"bv*[vcodec^=avc1][height<={h}][ext=mp4]+ba[ext=m4a]/b[vcodec^=avc1][height<={h}][ext=mp4]",
+            extraArguments.ToArray(),
+            cancellationToken);
+    }
+
+    private async Task DownloadAsync(string youtubeUrl, string destination, string format, string[] extraArguments, CancellationToken cancellationToken)
     {
         var executable = await GetExecutableAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException(
                 "yt-dlp is not available. Set its path in the plugin settings or allow the plugin to download it.");
 
-        var (exitCode, output) = await RunAsync(
-            executable,
-            new[]
-            {
-                "--no-playlist",
-                "--no-progress",
-                "--force-overwrites",
-                "--cache-dir", Path.Combine(_toolDirectory, "cache"),
-                "-f", "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]",
-                "-o", destination,
-                youtubeUrl,
-            },
-            cancellationToken).ConfigureAwait(false);
+        var arguments = new List<string>
+        {
+            "--no-playlist",
+            "--no-progress",
+            "--force-overwrites",
+            "--cache-dir", System.IO.Path.Combine(_toolDirectory, "cache"),
+            "-f", format,
+            "-o", destination,
+        };
+        if (_ffmpeg.Path is { } ffmpegPath)
+        {
+            // Lets yt-dlp merge video and audio and turn YouTube's DASH files into regular ones.
+            arguments.Add("--ffmpeg-location");
+            arguments.Add(ffmpegPath);
+        }
 
+        arguments.AddRange(extraArguments);
+        arguments.Add(youtubeUrl);
+
+        var (exitCode, output) = await ProcessRunner.RunAsync(executable, arguments, RunTimeout, cancellationToken).ConfigureAwait(false);
         if (exitCode != 0 || !File.Exists(destination))
         {
-            throw new InvalidOperationException($"yt-dlp exited with code {exitCode}: {Tail(output)}");
+            throw new InvalidOperationException($"yt-dlp exited with code {exitCode}: {ProcessRunner.Tail(output)}");
         }
     }
 
@@ -95,7 +135,7 @@ public class YtDlpManager
         await _installLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var path = Path.Combine(_toolDirectory, assetName);
+            var path = System.IO.Path.Combine(_toolDirectory, assetName);
             if (!File.Exists(path))
             {
                 await InstallAsync(assetName, path, cancellationToken).ConfigureAwait(false);
@@ -147,10 +187,10 @@ public class YtDlpManager
         _logger.LogInformation("Updating yt-dlp");
         try
         {
-            var (exitCode, output) = await RunAsync(path, new[] { "-U" }, cancellationToken).ConfigureAwait(false);
+            var (exitCode, output) = await ProcessRunner.RunAsync(path, new[] { "-U" }, RunTimeout, cancellationToken).ConfigureAwait(false);
             if (exitCode != 0)
             {
-                _logger.LogWarning("yt-dlp update failed (exit code {ExitCode}): {Output}", exitCode, Tail(output));
+                _logger.LogWarning("yt-dlp update failed (exit code {ExitCode}): {Output}", exitCode, ProcessRunner.Tail(output));
             }
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -186,66 +226,5 @@ public class YtDlpManager
         }
 
         return null;
-    }
-
-    private static async Task<(int ExitCode, string Output)> RunAsync(string executable, string[] arguments, CancellationToken cancellationToken)
-    {
-        var startInfo = new ProcessStartInfo(executable)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in arguments)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = new Process { StartInfo = startInfo };
-        var output = new StringBuilder();
-        process.OutputDataReceived += (_, e) => Append(output, e.Data);
-        process.ErrorDataReceived += (_, e) => Append(output, e.Data);
-
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(RunTimeout);
-        try
-        {
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            process.Kill(entireProcessTree: true);
-            cancellationToken.ThrowIfCancellationRequested();
-            throw new TimeoutException($"yt-dlp did not finish within {RunTimeout.TotalMinutes} minutes.");
-        }
-
-        lock (output)
-        {
-            return (process.ExitCode, output.ToString());
-        }
-    }
-
-    private static void Append(StringBuilder output, string? line)
-    {
-        if (line is null)
-        {
-            return;
-        }
-
-        lock (output)
-        {
-            output.AppendLine(line);
-        }
-    }
-
-    private static string Tail(string output)
-    {
-        output = output.Trim();
-        return output.Length <= 1000 ? output : "..." + output[^1000..];
     }
 }

@@ -8,12 +8,39 @@ namespace Jellyfin.Plugin.ThemeSongsDl.Configuration;
 public class PluginConfiguration : BasePluginConfiguration
 {
     /// <summary>
-    /// Gets or sets a value indicating whether theme songs are downloaded for TV series.
+    /// Gets or sets a value indicating whether theme songs are downloaded (from ThemerrDB).
+    /// </summary>
+    public bool EnableThemeSongs { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether theme videos are downloaded (the title's trailer).
+    /// </summary>
+    public bool EnableThemeVideos { get; set; }
+
+    /// <summary>
+    /// Gets or sets the maximum height of downloaded theme videos, e.g. 720 for 720p.
+    /// </summary>
+    public int ThemeVideoMaxHeight { get; set; } = 720;
+
+    /// <summary>
+    /// Gets or sets the maximum length of a theme video in seconds. Longer trailers are cut to this length.
+    /// 0 keeps the whole trailer.
+    /// </summary>
+    public int ThemeVideoMaxSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether new titles are handled as soon as Jellyfin adds them,
+    /// instead of waiting for the nightly task.
+    /// </summary>
+    public bool ProcessNewItems { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether TV series are included.
     /// </summary>
     public bool IncludeSeries { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether theme songs are downloaded for movies.
+    /// Gets or sets a value indicating whether movies are included.
     /// </summary>
     public bool IncludeMovies { get; set; } = true;
 

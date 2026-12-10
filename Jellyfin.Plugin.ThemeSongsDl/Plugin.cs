@@ -42,7 +42,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     /// <inheritdoc />
     public override string Description =>
-        "Downloads theme songs for TV shows and movies using ThemerrDB and YouTube.";
+        "Downloads theme songs (ThemerrDB) and theme videos (trailers) for TV shows and movies.";
 
     /// <inheritdoc />
     public IEnumerable<PluginPageInfo> GetPages()
